@@ -1,0 +1,75 @@
+name: RDP1
+
+on:
+  workflow_dispatch:
+
+jobs:
+  secure-rdp:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3600
+
+    steps:
+      - name: Update System
+        run: |
+          sudo apt update -y
+          sudo apt upgrade -y
+
+      - name: Install Desktop Environment (XFCE)
+        run: |
+          sudo apt install -y xfce4 xfce4-goodies
+
+      - name: Install XRDP
+        run: |
+          sudo apt install -y xrdp
+          sudo systemctl enable xrdp
+          sudo systemctl start xrdp
+          echo "xfce4-session" > ~/.xsession
+
+      - name: Create RDP User
+        run: |
+          PASSWORD=$(openssl rand -base64 16)
+          sudo useradd -m rdp
+          echo "rdp:$PASSWORD" | sudo chpasswd
+          sudo usermod -aG sudo rdp
+          echo "RDP_USER=rdp" >> $GITHUB_ENV
+          echo "RDP_PASS=$PASSWORD" >> $GITHUB_ENV
+
+      - name: Allow RDP Port
+        run: |
+          sudo ufw allow 3389/tcp
+          sudo ufw reload || true
+
+      - name: Install Tailscale
+        run: |
+          curl -fsSL https://tailscale.com/install.sh | sh
+
+      - name: Connect Tailscale
+        run: |
+          sudo tailscale up \
+            --authkey=${{ secrets.TAILSCALE_AUTH_KEY }} \
+            --hostname=gh-ubuntu-${{ github.run_id }}
+
+          tailscale ip -4 | head -n 1 > tsip.txt
+          echo "TAILSCALE_IP=$(cat tsip.txt)" >> $GITHUB_ENV
+
+      - name: Verify RDP Port
+        run: |
+          sudo ss -tulpn | grep 3389 || exit 1
+
+      - name: Show Access Details
+        run: |
+          echo "============================"
+          echo " RDP ACCESS DETAILS"
+          echo "============================"
+          echo "Address : $TAILSCALE_IP"
+          echo "Username: rdp"
+          echo "Password: $RDP_PASS"
+          echo "Port    : 3389"
+          echo "============================"
+
+      - name: Keep Runner Alive
+        run: |
+          while true; do
+            echo "[$(date)] RDP active..."
+            sleep 300
+          done
